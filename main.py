@@ -5,25 +5,22 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay
 import joblib
 
-
 # preprocessing module
+print("Importing preprocessing module...")
 from preprocessing.preprocesser import preprocess_data
 
 # training module
+print("Importing training module...")
 from training import train_baseline_model
-
-
 
 # get data from folder
 
-training_data_path = "./brainscan_data/Training"
-testing_data_path = "./brainscan_data/Testing"
-
-print("Data paths initialized.")
+TRAINING_DATA_PATH = "./brainscan_data/Training"
+TESTING_DATA_PATH  = "./brainscan_data/Testing"
 
 #convert the paths to directory objects for easier manipulation
-training_data_dir = Path(training_data_path)
-testing_data_dir = Path(testing_data_path)
+TR_DIR = Path(TRAINING_DATA_PATH)
+TE_DIR = Path(TESTING_DATA_PATH)
 
 # using the paths, load each of the four classes as a list of images, and extract the labels from the folder names. The four classes are: glioma, meningioma, pituitary, and no_tumor.
 # four sub folders in each data path, one for each class. folder names are class labels.
@@ -32,35 +29,23 @@ training_df, testing_df = pd.DataFrame(columns=["image", "label"]), pd.DataFrame
 
 #laod up the training data
 
-print("Loading training data...")
-
-for label in training_data_dir.iterdir():
-    if label.is_dir():
-        for image in label.iterdir():
-            training_df.loc[len(training_df)] = {"image": image, "label": label.name}
-
-print("Training data loaded. Total images: ", len(training_df))
-print ("First 5 images")
-for index in range(5):
-    print(training_df.iloc[index])
-
+print("Loading training data... ")
+for label in TR_DIR.iterdir():
+    for image in label.iterdir():
+        print(f"image: {str(image).split('\\')[-1]}, label: {label.name:30}", end="\r", flush=True)
+        training_df.loc[len(training_df)] = {"image": image, "label": label.name}
+print("Done! images loaded:", len(training_df), f"{" ":<30}")
 # Load up the testing data
 
 print("\nLoading testing data...")
 
-for label in testing_data_dir.iterdir():
-    if label.is_dir():
-        for image in label.iterdir():
-            testing_df.loc[len(testing_df)] = {"image": image, "label": label.name}
+for label in TE_DIR.iterdir():
+    for image in label.iterdir():
+        print(f"image: {str(image).split('\\')[-1]}, label: {label.name:<30}", end="\r", flush=True)
+        testing_df.loc[len(testing_df)] = {"image": image, "label": label.name}
+print("Done! images loaded:", len(testing_df), f"{" ":<30}")
 
-print("Testing data loaded. Total images: ", len(testing_df))
-print ("First 5 images")
-for index in range(5):
-    print(testing_df.iloc[index])
-
-
-# Preprocess the images. This loads each path, converts it to grayscale, resizes
-# it to 224x224, normalizes pixels to [-1, 1], and returns NumPy arrays.
+#preprocess the images
 
 preprocessed_training_images = preprocess_data(training_df["image"].tolist())
 preprocessed_testing_images = preprocess_data(testing_df["image"].tolist())
