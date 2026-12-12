@@ -1,8 +1,17 @@
 import pandas as pd
 from pathlib import Path
+from sklearn.preprocessing import LabelEncoder
+import matplotlib.pyplot as plt
+from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay
+import joblib
+
 
 # preprocessing module
 from preprocessing.preprocesser import preprocess_data
+
+# training module
+from training import train_baseline_model
+
 
 
 # get data from folder
@@ -60,3 +69,50 @@ print("\nPreprocessing complete.")
 print("Training array shape:", preprocessed_training_images.shape)
 print("Testing array shape:", preprocessed_testing_images.shape)
 
+
+# Converts string labels into numbers (0, 1, 2, 3)
+print("\nEncoding labels...")
+label_encoder = LabelEncoder()
+y_train = label_encoder.fit_transform(training_df["label"])
+y_test = label_encoder.transform(testing_df["label"])
+
+# Passes newly preprocessed arrays into training function
+print("\nStarting model training...")
+cnn_model, rf_model = train_baseline_model(
+    X_train=preprocessed_training_images, 
+    y_train=y_train
+)
+
+# Tests the model on the unseen testing data
+print("\nExtracting features from testing data...")
+X_test_pooled = cnn_model.predict(preprocessed_testing_images, batch_size=16)
+
+print("Making final predictions on testing data...")
+test_predictions = rf_model.predict(X_test_pooled)
+
+print("\n---|Model Evaluation|---")
+# Compares model's guesses against actual answers
+print(classification_report(y_test, test_predictions, target_names=label_encoder.classes_))
+
+# Creates directory for training results if it doesn't exist
+output_dir = Path("training_results")
+output_dir.mkdir(parents=True, exist_ok=True)
+
+print("\n---|Confusion Matrix|---")
+cm = confusion_matrix(y_test, test_predictions)
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=label_encoder.classes_)
+disp.plot(cmap=plt.cm.Blues, xticks_rotation=45)
+plt.title("Tumor Classification Confusion Matrix")
+plt.tight_layout()
+
+# Saving Confusion Matrix as .png
+plt.savefig(output_dir / "confusion_matrix.png", dpi=300)
+print("Saved visual matrix as 'confusion_matrix.png'")
+
+# Exports the models
+print("\nSaving models...")
+cnn_model.save(output_dir / "cnn_feature_extractor.keras")
+joblib.dump(rf_model, output_dir / "rf_tumor_classifier.joblib")
+joblib.dump(label_encoder, output_dir / "tumor_label_encoder.joblib")
+
+print("---|Saving complete|---")
