@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay
 import joblib
 import os
+import numpy as np
 # preprocessing module
 print("Importing preprocessing module...")
 from preprocessing.preprocesser import preprocess_data
@@ -33,15 +34,25 @@ training_df, testing_df = pd.DataFrame(columns=["image", "label"]), pd.DataFrame
 #easy reference to the two datasets
 datasets = {"training": (training_df, TR_DIR), "testing": (testing_df, TE_DIR)}
 
-#laod up the training data
+# Load up the training and testing data
+datasets = {"training": TR_DIR, "testing": TE_DIR}
+loaded_dfs = {}
 
-for name, (df, data_dir) in datasets.items():
+for name, data_dir in datasets.items():
     print(f"Loading {name} data...")
-    for label, image in [(label, image) for label in data_dir.iterdir() for image in label.iterdir()]:
-        print(f"image: {str(image).split('\\')[-1]}, label: {label.name:30}", end="\r", flush=True)
-        df.loc[len(df)] = {"image": image, "label": label.name}
-    print("Done! images loaded:", len(training_df), f"{" ":<30}")
+    rows = []
+    for label_dir in data_dir.iterdir():
+        if not label_dir.is_dir():
+            continue
+        for image in label_dir.iterdir():
+            if image.is_file():
+                print(f"image: {image.name}, label: {label_dir.name:30}", end="\r", flush=True)
+                rows.append({"image": image, "label": label_dir.name})
+    loaded_dfs[name] = pd.DataFrame(rows)
+    print(f"Done! {name} images loaded: {len(loaded_dfs[name])}{' ' * 30}")
 
+training_df = loaded_dfs["training"]
+testing_df = loaded_dfs["testing"]
 #preprocess the images
 
 preprocessed_training_images = preprocess_data(training_df["image"].tolist())
@@ -53,18 +64,19 @@ print("Testing shape:", preprocessed_testing_images.shape)
 
 # Converts string labels into numbers (0, 1, 2, 3)
 print("\nEncoding labels...")
-if (OUTPUT_DIR / "label_encoder.joblib").exists():
+encoder_path = OUTPUT_DIR / "tumor_label_encoder.joblib"
+
+if encoder_path.exists():
     print("Loading existing label encoder...")
-    label_encoder = joblib.load(OUTPUT_DIR / "tumor_label_encoder.joblib")
+    label_encoder = joblib.load(encoder_path)
+    y_train = np.asarray(label_encoder.transform(training_df["label"]))
 else:
-    print("Creating new label encoder...")
+    print("Creating and fitting new label encoder...")
     label_encoder = LabelEncoder()
-    print("\nEncoder built. Saving label encoder...\n")
-    joblib.dump(label_encoder, OUTPUT_DIR / "tumor_label_encoder.joblib")
-    
-print("Encoding labels...")
-y_train = label_encoder.fit_transform(training_df["label"])
-y_test = label_encoder.transform(testing_df["label"])
+    y_train = np.asarray(label_encoder.fit_transform(training_df["label"]))
+    joblib.dump(label_encoder, encoder_path)
+
+y_test = np.asarray(label_encoder.transform(testing_df["label"]))
 print("Encoding complete.")
 print("Classes:", label_encoder.classes_)
 
@@ -99,6 +111,7 @@ plt.title("Tumor Classification Confusion Matrix")
 plt.tight_layout()
 
 plt.savefig(OUTPUT_DIR / "confusion_matrix.png", dpi=300)
+plt.close()
 print("Saved visual matrix as 'confusion_matrix.png'")
 
 cm_rf = confusion_matrix(y_test, rf_test_predictions)
@@ -108,6 +121,7 @@ plt.title("Random Forest Tumor Classification Confusion Matrix")
 plt.tight_layout()
 
 plt.savefig(OUTPUT_DIR / "rf_confusion_matrix.png", dpi=300)
+plt.close()
 print("Saved visual matrix as 'rf_confusion_matrix.png'")
 
 # Saving Confusion Matrix as .png

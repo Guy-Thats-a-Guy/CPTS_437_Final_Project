@@ -7,7 +7,7 @@ import os
 os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disables oneDNN optimizations to avoid potential issues with certain operations
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'  # '2' hides INFO and WARNING; '3' also hides ERROR
 import tensorflow as tf
-from tensorflow.keras import layers, models
+from keras import layers, models
 
 OUTPUT_DIR = os.path.join(os.getcwd(), "training_results")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -43,7 +43,7 @@ def train_cnn_model(
     epochs: int = 10,
     batch_size: int = 32,
     validation_split: float = 0.2,
-) -> models.Sequential | tf.keras.callbacks.History:
+) -> tuple[models.Sequential, tf.keras.callbacks.History | pd.DataFrame]:
     #before doing anything, check to see if the model's keras file and history csv files exist.
     if Path(OUTPUT_DIR + "/cnn_classifier.keras").exists() and Path(OUTPUT_DIR + "/model_train_history.csv").exists():
         print("Loading existing model...")
@@ -87,7 +87,7 @@ def train_random_forest_model(
     half_size: int = 2, #number of times to shrink the image size by half using max pooling
     n_estimators: int = 100,
     random_state: int = 42,
-) -> RandomForestClassifier:
+) -> tuple[RandomForestClassifier, models.Sequential]:
     """Custom method: Shrink the image in size with max pooling, then train a RF to classify scans with the smaller feature set."""
     # shrink the image size first
     image_restrictor = models.Sequential([
@@ -119,7 +119,7 @@ def train_baseline_model(
     n_estimators: int = 100,
     # Reproducibility lock
     random_state: int = 42,
-) -> tuple[models.Sequential, RandomForestClassifier]:
+) -> tuple[models.Sequential, tf.keras.callbacks.History | pd.DataFrame]:
     
     """Custom method: Trains a CNN model to classify brain scans using a index associated class."""
     
@@ -138,7 +138,7 @@ if __name__ == "__main__":
 
     cnn_model, rf_model = train_baseline_model(dummy_X_train, dummy_y_train)
 
-    # .predict() runs 5 sample scans through both trained models to output 0 (No Tumor) or 1 (Tumor)
-    sample_features = cnn_model.predict(dummy_X_train[:5])
-    sample_preds = rf_model.predict(sample_features)
+    # Get predictions from the CNN model
+    sample_probs = cnn_model.predict(dummy_X_train[:5])
+    sample_preds = np.argmax(sample_probs, axis=1)
     print(f"Sample predictions on 5 test scans: {sample_preds}")
