@@ -8,9 +8,17 @@ os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disables oneDNN optimizations to av
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'  # '2' hides INFO and WARNING; '3' also hides ERROR
 import tensorflow as tf
 from tensorflow.keras import layers, models
+from sklearn.dummy import DummyClassifier
 
 OUTPUT_DIR = os.path.join(os.getcwd(), "training_results")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+RANDOM_STATE = 42  # For reproducibility
+
+def set_random_seed(seed: int = RANDOM_STATE):
+    """Sets the random seed for reproducibility."""
+    np.random.seed(seed)
+    tf.random.set_seed(seed)
 
 def build_cnn_model(input_shape: tuple[int, int, int] = (224, 224, 1)) -> models.Sequential:
     # model.Sequential() will stack the layers in order, passing data
@@ -32,9 +40,9 @@ def build_cnn_model(input_shape: tuple[int, int, int] = (224, 224, 1)) -> models
     ])
     return cnn
 
-def build_random_forest_model(n_estimators: int = 100, random_state: int = 42) -> RandomForestClassifier:
+def build_random_forest_model(n_estimators: int = 100) -> RandomForestClassifier:
     """Custom method: Builds a Random Forest Classifier model."""
-    rf_model = RandomForestClassifier(n_estimators=n_estimators, random_state=random_state)
+    rf_model = RandomForestClassifier(n_estimators=n_estimators)
     return rf_model
 
 def train_cnn_model(
@@ -45,17 +53,17 @@ def train_cnn_model(
     validation_split: float = 0.2,
 ) -> models.Sequential | tf.keras.callbacks.History:
     #before doing anything, check to see if the model's keras file and history csv files exist.
-    if Path(OUTPUT_DIR + "/cnn_classifier.keras").exists() and Path(OUTPUT_DIR + "/model_train_history.csv").exists():
-        print("Loading existing model...")
-        cnn_model = tf.keras.models.load_model(OUTPUT_DIR + "/cnn_classifier.keras")
-        history_df = pd.read_csv(OUTPUT_DIR + "/model_train_history.csv")
+    if Path(OUTPUT_DIR + f'/cnn_classifier_{epochs}_{batch_size}.keras').exists() and Path(OUTPUT_DIR + f"/model_train_history_{epochs}_{batch_size}.csv").exists():
+        print(f"Loading existing model for {epochs} epochs and {batch_size} batch size...")
+        cnn_model = tf.keras.models.load_model(OUTPUT_DIR + f"/cnn_classifier_{epochs}_{batch_size}.keras")
+        history_df = pd.read_csv(OUTPUT_DIR + f"/model_train_history_{epochs}_{batch_size}.csv")
         return cnn_model, history_df
     
     """Custom method: Trains a CNN model to classify brain scans using a index associated class."""
     gpus = tf.config.list_physical_devices('GPU')
-    print("Training on:", len(gpus), "GPU(s)" if gpus else "CPU. You shoud probably pray")
+    print("Training on:", len(gpus) + " GPU(s)" if gpus else "CPU. You shoud probably pray")
     strategy = tf.distribute.MirroredStrategy()  # Use all available GPUs
-    print("Building model...")
+    print(f"Building model for {epochs} epochs and {batch_size} batch size...")
     with strategy.scope():
         model = build_cnn_model(input_shape=X_train.shape[1:])
         model.compile(
@@ -63,7 +71,7 @@ def train_cnn_model(
             loss="sparse_categorical_crossentropy", 
             metrics=["accuracy"]
         )
-    print("Mode Built. Starting training...")
+    print("Model built. Starting training...")
     history = model.fit(
         X_train, 
         y_train, 
@@ -73,12 +81,12 @@ def train_cnn_model(
     )
     print("Training complete.")
     #save the model and training history
-    print("Saving model and training history...")
-    model.save(OUTPUT_DIR + "/cnn_classifier.keras")
-    print("Model saved to:", OUTPUT_DIR + "/cnn_classifier.keras")
+    print(f"Saving model and training history for {epochs} epochs and {batch_size} batch size...")
+    model.save(OUTPUT_DIR + f"/cnn_classifier_{epochs}_{batch_size}.keras")
+    print("Model saved to:", OUTPUT_DIR + f"/cnn_classifier_{epochs}_{batch_size}.keras")
     history_df = pd.DataFrame(history.history)
-    history_df.to_csv(OUTPUT_DIR + "/model_train_history.csv", index=False)
-    print("Training history saved to:", OUTPUT_DIR + "/model_train_history.csv")
+    history_df.to_csv(OUTPUT_DIR + f"/model_train_history_{epochs}_{batch_size}.csv", index=False)
+    print("Training history saved to:", OUTPUT_DIR + f"/model_train_history_{epochs}_{batch_size}.csv")
     return model, history
 
 def train_random_forest_model(
@@ -104,7 +112,7 @@ def train_random_forest_model(
     
     #train the random forest model
     print("Training Random Forest Classifier...")
-    rf_model = build_random_forest_model(n_estimators=n_estimators, random_state=random_state)
+    rf_model = build_random_forest_model(n_estimators=n_estimators)
     rf_model.fit(X_train_shrunk, y_train)
     print("Random Forest training complete.")
     
@@ -115,30 +123,18 @@ def train_baseline_model(
     X_train: np.ndarray,
     # Answer key for the randomforest
     y_train: np.ndarray,
-    # Number of decision trees
-    n_estimators: int = 100,
-    # Reproducibility lock
-    random_state: int = 42,
 ) -> tuple[models.Sequential, RandomForestClassifier]:
     
-    """Custom method: Trains a CNN model to classify brain scans using a index associated class."""
+    """Baseline model: dummy model to predict things without training.
+    If the model is worse than this, you need to quit your day job"""
     
-    # .predict() pushes the images through the CNN to output the flattened feature lists
-    print("Creating CNN Classifier Model...")
-    cnn_extractor = train_cnn_model(X_train, y_train)    
+    # Since we have an equal number of records per class, the baseline model shouldn't predict the most common class
+    # Instead, it should predict a random class for each scan. This is the baseline model.
+    
+    print("Training (*wink* *wink*) baseline model...")
+    #use a random generator to predict a random class for each scan in the training set
+    baseline_model = DummyClassifier(strategy="uniform")
+    baseline_model.fit(X_train.reshape(X_train.shape[0], -1), y_train)
+    print("Baseline model training complete.")
 
-    print("Training complete.")
-    return cnn_extractor
-
-# Runs only when you execute training.py directly (ignored when imported by teammates)
-if __name__ == "__main__":
-    # np.random.uniform() and .choice() generate fake scan arrays and labels to test the pipeline
-    dummy_X_train = np.random.uniform(-1.0, 1.0, size=(20, 224, 224, 1)).astype(np.float32)
-    dummy_y_train = np.random.choice([0, 1], size=20)
-
-    cnn_model, rf_model = train_baseline_model(dummy_X_train, dummy_y_train)
-
-    # .predict() runs 5 sample scans through both trained models to output 0 (No Tumor) or 1 (Tumor)
-    sample_features = cnn_model.predict(dummy_X_train[:5])
-    sample_preds = rf_model.predict(sample_features)
-    print(f"Sample predictions on 5 test scans: {sample_preds}")
+    return baseline_model
